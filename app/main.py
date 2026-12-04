@@ -21,6 +21,7 @@ from .models import (
     SegmentOut,
 )
 from .quotation_service import build_quotation
+from .solver import invalidate_region_cache
 
 
 @asynccontextmanager
@@ -81,6 +82,8 @@ def replace_segments(
             "INSERT INTO segments (seg_index, start_ms, end_ms) VALUES (?, ?, ?)",
             [(s.seg_index, s.start_ms, s.end_ms) for s in segments],
         )
+    # Segment geometry changed: cached per-region solutions are stale.
+    invalidate_region_cache()
     return list_segments(conn)
 
 
@@ -114,6 +117,7 @@ def add_segment(
             """,
             (payload.seg_index, payload.start_ms, payload.end_ms),
         )
+    invalidate_region_cache()
     row = conn.execute(
         "SELECT id, seg_index, start_ms, end_ms FROM segments WHERE seg_index = ?",
         (payload.seg_index,),
@@ -129,6 +133,8 @@ def delete_segment(
         cur = conn.execute("DELETE FROM segments WHERE seg_index = ?", (seg_index,))
     if cur.rowcount == 0:
         raise HTTPException(status_code=404, detail=f"段 {seg_index} 不存在")
+    invalidate_region_cache()
+    return None
 
 
 # --------------------------------------------------------------------------- #
@@ -212,6 +218,7 @@ def reset_demo(conn: sqlite3.Connection = Depends(get_conn)) -> None:
     with conn:
         conn.execute("DELETE FROM segments")
         conn.execute("DELETE FROM must_listens")
+    invalidate_region_cache()
 
 
 @app.get("/health", tags=["演示"])

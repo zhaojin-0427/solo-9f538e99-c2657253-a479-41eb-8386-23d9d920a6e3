@@ -1,10 +1,16 @@
-"""Quotation service: stable re-read loop around the pure solver.
+"""Quotation service: stable re-read loop around the region-cached solver.
 
 The director may append must-listen periods while a quotation request is
 running. After each computation pass the registered periods are re-read from
 the database; a response is only returned once two consecutive snapshots
 agree, guaranteeing the table reflects every annotation registered at
 return time.
+
+The solver decomposes the segments into disjoint soundtrack regions and
+keeps a bounded, process-resident cache of per-region solutions. When the
+director repeatedly edits one must-listen annotation, only the region
+touched by that annotation is re-enumerated; every other region is served
+from cache and only the cheap whole-film tier merge is redone.
 """
 from __future__ import annotations
 
@@ -12,7 +18,7 @@ from typing import Callable
 
 from .database import connect
 from .models import QuotationResponse
-from .solver import MustListen, Segment, compute_quotation
+from .solver import MustListen, Segment, compute_quotation_with_cache
 
 
 class Snapshot:
@@ -75,7 +81,9 @@ def build_quotation(
     for attempt in range(max_passes):
         if observer is not None:
             observer(attempt)
-        result = compute_quotation(snapshot.segments, snapshot.must_listens)
+        result, _region_results = compute_quotation_with_cache(
+            snapshot.segments, snapshot.must_listens
+        )
         fresh = snapshot_loader()
         if fresh.must_listen_signature == snapshot.must_listen_signature:
             stable = True

@@ -16,9 +16,15 @@ def db_path(monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("MUSIC_DB_PATH", str(path))
     # Import after the env var is set so config picks up the test path.
     from app import config
+    from app.solver import invalidate_region_cache, reset_cache_stats
 
     monkeypatch.setattr(config, "DEFAULT_DB_PATH", path)
+    # The region cache is process-resident; isolate it per test.
+    invalidate_region_cache()
+    reset_cache_stats()
     yield path
+    invalidate_region_cache()
+    reset_cache_stats()
 
 
 @pytest.fixture()

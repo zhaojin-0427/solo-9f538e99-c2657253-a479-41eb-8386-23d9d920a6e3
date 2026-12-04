@@ -145,3 +145,58 @@ def test_demo_reset(client):
     assert client.get("/must-listen").json() == []
     data = client.get("/quotation").json()
     assert data["segment_count"] == 0
+
+
+def test_region_cache_reused_across_annotation_edits(client):
+    from app.solver import (
+        cache_stats,
+        invalidate_region_cache,
+        reset_cache_stats,
+    )
+
+    invalidate_region_cache()
+    reset_cache_stats()
+    # Three disjoint soundtrack regions.
+    _put_segments(
+        client,
+        [
+            {"seg_index": 1, "start_ms": 0, "end_ms": 100},
+            {"seg_index": 2, "start_ms": 200, "end_ms": 300},
+            {"seg_index": 3, "start_ms": 400, "end_ms": 500},
+        ],
+    )
+    client.get("/quotation")  # warm: one miss per region
+    assert cache_stats()["entries"] == 3
+
+    # An annotation edit only re-solves the region it touches.
+    reset_cache_stats()
+    client.post("/must-listen", json={"start_ms": 210, "end_ms": 240})
+    client.get("/quotation")
+    stats = cache_stats()
+    assert stats["misses"] == 1 and stats["hits"] == 2
+    assert stats["entries"] == 3  # bounded: still one entry per region
+
+    # Changing segment geometry invalidates the whole cache.
+    client.post(
+        "/segments", json={"seg_index": 3, "start_ms": 400, "end_ms": 520}
+    )
+    assert cache_stats()["entries"] == 0
+    reset_cache_stats()
+    client.get("/quotation")
+    assert cache_stats()["misses"] == 3
+    assert cache_stats()["entries"] == 3
+
+
+def test_cross_gap_must_listen_makes_all_tiers_infeasible(client):
+    _put_segments(
+        client,
+        [
+            {"seg_index": 1, "start_ms": 0, "end_ms": 100},
+            {"seg_index": 2, "start_ms": 200, "end_ms": 300},
+        ],
+    )
+    # The period crosses the music-free gap [100,200).
+    client.post("/must-listen", json={"start_ms": 50, "end_ms": 250})
+    data = client.get("/quotation").json()
+    assert data["globally_feasible"] is False
+    assert all(row["feasible"] is False for row in data["rows"])

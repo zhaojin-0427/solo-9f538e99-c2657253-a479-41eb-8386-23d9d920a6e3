@@ -135,3 +135,38 @@ def test_load_snapshot_reads_registered_rows(db_path):
     assert snap.segments == [Segment(2, 5, 9)]
     assert snap.must_listens == [MustListen(6, 8)]
     assert snap.must_listen_signature == ((6, 8),)
+
+
+def test_mid_request_append_recomputes_only_affected_region():
+    # Three disjoint regions; the appended period touches only region 2.
+    segs = [
+        Segment(1, 0, 100),
+        Segment(2, 200, 300),
+        Segment(3, 400, 500),
+    ]
+    snapshots = [
+        Snapshot(segs, [], ()),
+        Snapshot(segs, [MustListen(210, 240)], ((210, 240),)),
+        Snapshot(segs, [MustListen(210, 240)], ((210, 240),)),
+    ]
+    seq = iter(snapshots)
+    passes: list[int] = []
+
+    from app.solver import cache_stats, invalidate_region_cache, reset_cache_stats
+
+    invalidate_region_cache()
+    reset_cache_stats()
+    result = build_quotation(
+        max_passes=5,
+        snapshot_loader=lambda: next(seq),
+        observer=passes.append,
+    )
+
+    assert passes == [0, 1]
+    assert result.snapshot_stable is True
+    # Pass 1: three cold regions; pass 2: only region 2 re-enumerated and
+    # regions 1 and 3 served from the resident cache.
+    stats = cache_stats()
+    assert stats["misses"] == 4
+    assert stats["hits"] == 2
+    assert stats["entries"] == 3

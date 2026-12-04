@@ -151,9 +151,10 @@ def test_tie_break_lexicographically_smallest_segment_numbers():
     rows = _by_k(result)
     # All single-segment mutes save 100ms; smallest segment number is 3.
     assert rows[1].muted_segments == [3]
-    # Equal-length tuples compare element-wise: (3,11) < (7,11) < (3,7)?
-    # First element decides: (3,11) is the lexicographic winner.
-    assert rows[2].muted_segments == [3, 11]
+    # Every pair saves 200ms; the lexicographically smallest sorted tuple
+    # of muted segment numbers is (3, 7) — independent of the order in
+    # which subset enumeration visits the regions.
+    assert rows[2].muted_segments == [3, 7]
 
 
 def test_multiple_must_listen_periods_union_duration():
