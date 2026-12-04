@@ -1,0 +1,14 @@
+services:
+  api:
+    build: .
+    container_name: music-quotation-api
+    ports:
+      - "8000:8000"
+    volumes:
+      - music_data:/data
+    environment:
+      MUSIC_DB_PATH: /data/music.db
+    restart: unless-stopped
+
+volumes:
+  music_data:
